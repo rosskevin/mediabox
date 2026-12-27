@@ -91,7 +91,8 @@ jobs:
 
           release=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == env.TAG) | .id')
           if [[ -z $release ]]; then
-            gh release create "$TAG" --latest=false --target "$GITHUB_SHA" --title "reddit-filter Firefox extension" \
+            # GitHub never marks a prerelease "Latest". With --latest=false it still did, as no other release was marked explicitly.
+            gh release create "$TAG" --prerelease --target "$GITHUB_SHA" --title "reddit-filter Firefox extension" \
               --notes "Install or update: $DOWNLOADS/reddit-filter.xpi"
           fi
           upload_url=$(gh release view "$TAG" --json uploadUrl --jq '.uploadUrl | sub("\\{.*"; "")')
