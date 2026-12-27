@@ -145,6 +145,32 @@ test('only a signed-in person on the list gets anywhere', async () => {
   )
 })
 
+test('the history page shows a signed-in person their own hidden posts, as text', async () => {
+  store.recordHidden('kevin', [
+    {
+      id: 't3_abc123',
+      reason: 'title /slams/i',
+      subreddit: 'news',
+      title: '<script>alert(1)</script> "Senator" slams bill',
+    },
+  ])
+  const mine = await get('/history', 'kevin@example.com')
+  const html = await mine.text()
+  assert.equal(mine.status, 200)
+  assert.match(html, /1 post hidden in the last 7 days/)
+  assert.match(html, /href="https:\/\/www\.reddit\.com\/comments\/abc123\/"/)
+  assert.match(html, /r\/news · title \/slams\/i/)
+  assert.equal(html.includes('<script'), false, 'a title is page content, never markup')
+
+  const theirs = await (await get('/history', 'partner@example.com')).text()
+  assert.match(theirs, /Nothing was hidden/)
+  assert.equal((await get('/history', null)).status, 403)
+  assert.equal((await get('/history', 'stranger@example.com')).status, 403)
+  const headers = { 'x-forwarded-user': 'kevin@example.com' }
+  assert.equal((await fetch(`${api}/history`, { headers })).status, 404, 'not on the API port')
+  assert.equal((await fetch(`${page}/history`, { headers, method: 'POST' })).status, 405)
+})
+
 test('the API never believes the single sign-on header', async () => {
   const headers = { 'x-forwarded-user': 'kevin@example.com' }
   assert.equal((await fetch(`${api}/v1/usage`, { headers })).status, 401)

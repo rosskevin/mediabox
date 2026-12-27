@@ -6,7 +6,12 @@ import { Store } from '../src/store.ts'
 import { configStore, FakeClassifier, post } from './helpers.ts'
 
 function setup(
-  options: { classifier?: FakeClassifier | null; dailyPostLimit?: number; now?: () => number } = {},
+  options: {
+    classifier?: FakeClassifier | null
+    dailyPostLimit?: number
+    history?: Set<string>
+    now?: () => number
+  } = {},
 ) {
   const store = new Store(':memory:')
   const classifier = options.classifier === undefined ? new FakeClassifier() : options.classifier
@@ -15,6 +20,7 @@ function setup(
     classifier,
     config: configStore(),
     dailyPostLimit: options.dailyPostLimit ?? 1000,
+    history: options.history,
     log: (m) => logs.push(m),
     now: options.now,
     store,
@@ -65,6 +71,58 @@ test('a subreddit with instructions: pending first, then the classifier verdict,
     store.usage(1).map((u) => [u.calls, u.posts, u.inputTokens, u.outputTokens]),
     [[1, 2, 200, 40]],
   )
+})
+
+test('what was hidden is remembered once, with its reason, and only for people with a history page', async () => {
+  let now = Date.UTC(2026, 11, 27)
+  const { pipeline, classifier, store } = setup({ history: new Set(['kevin']), now: () => now })
+  classifier!.decide = () => ({ hide: true, reason: 'beginner question', topic: '' })
+  const anime = post({ subreddit: 'Animemes' })
+  const wheel = post()
+  const plain = post({ subreddit: 'woodworking' })
+  await pipeline.filter('kevin', [anime, plain, wheel])
+  assert.deepEqual(
+    store.hidden('kevin', 200, now).posts.map((p) => p.postId),
+    [anime.id],
+    'a post still with the classifier is not hidden yet',
+  )
+  const first = now
+  now += 60_000
+  await pipeline.filter('kevin', [anime, plain, wheel], 2000)
+  await pipeline.filter('partner', [anime])
+  const { posts, total } = store.hidden('kevin', 200, now)
+  assert.equal(total, 2)
+  assert.deepEqual(
+    posts.map((p) => [p.postId, p.reason, p.ts]),
+    [
+      [wheel.id, 'classifier: beginner question', now],
+      [anime.id, 'subreddit /anime/i', first],
+    ],
+  )
+  assert.equal(store.hidden('partner', 200, now).total, 0)
+
+  pipeline.feedback('kevin', anime, 'keep')
+  assert.deepEqual(
+    store.hidden('kevin', 200, now).posts.map((p) => p.broughtBack),
+    [false, true],
+  )
+  assert.equal(store.hidden('kevin', 1, now).posts.length, 1)
+
+  now += 8 * 86_400_000
+  assert.equal(store.hidden('kevin', 200, now).total, 0, 'gone from the page after a week')
+  store.prune(now)
+  assert.equal(store.hidden('kevin', 200, first).total, 0, 'and from the database')
+})
+
+test('filtering carries on when the history cannot be saved', async () => {
+  const { logs, pipeline, store } = setup({ history: new Set(['kevin']) })
+  store.recordHidden = () => {
+    throw new Error('disk is full')
+  }
+  const anime = post({ subreddit: 'Animemes' })
+  const r = await pipeline.filter('kevin', [anime])
+  assert.equal(r.verdicts[anime.id]!.hide, true)
+  assert.match(logs.join(), /history: could not save 1 post\(s\): disk is full/)
 })
 
 test('one long wait is enough: the request returns as soon as the batch is done', async () => {

@@ -53,6 +53,12 @@ Each hidden post has a **show this** button, and each visible post a **hide this
 Tap the pill again to leave review mode. If a fixed rule is hiding too much, a correction only fixes
 that one post; fix the rule itself (or add an exception, below).
 
+### What was hidden lately
+
+`https://reddit-filter.<domain>/history` lists the posts hidden from you in the last 7 days, from all your
+browsers, each with when, the subreddit and the reason. It needs [signing in with Google](README.md#setup).
+You see only your own list. A post is listed once, with the time and reason it was first hidden.
+
 ### If the server is unreachable
 
 Everything is shown, unfiltered. After two failed attempts the client stops waiting on the server for a

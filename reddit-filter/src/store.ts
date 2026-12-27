@@ -24,6 +24,18 @@ export interface KeyRow {
   used: number
 }
 
+/** A post that was hidden from someone, for their history page. */
+export interface HiddenPost {
+  postId: string
+  subreddit: string
+  title: string
+  reason: string
+  /** When it was first hidden. */
+  ts: number
+  /** The reader has since asked to see it ("show this"). */
+  broughtBack: boolean
+}
+
 export interface UsageRow {
   day: string
   model: string
@@ -32,6 +44,9 @@ export interface UsageRow {
   inputTokens: number
   outputTokens: number
 }
+
+/** How long the history page goes back. Short, because it is a list of what somebody's feed contained. */
+export const HISTORY_DAYS = 7
 
 const DAY_MS = 86_400_000
 const HOUR_MS = 3_600_000
@@ -44,6 +59,7 @@ const today = (now: number): string => new Date(now).toISOString().slice(0, 10)
  *  - seen:     which topic each reader has already been shown, for the repeat limit;
  *  - feedback: the reader's own corrections, which override everything else for that post;
  *  - usage:    real token counts per day, from the API's own response;
+ *  - hidden:   what was hidden from whom and why, for the history page; kept for HISTORY_DAYS;
  *  - keys:     the browsers people connected by signing in. Only a hash of each key is kept.
  */
 export class Store {
@@ -79,6 +95,12 @@ export class Store {
         input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
         PRIMARY KEY (day, model)
       );
+      CREATE TABLE IF NOT EXISTS hidden (
+        user TEXT NOT NULL, post_id TEXT NOT NULL, subreddit TEXT NOT NULL,
+        title TEXT NOT NULL, reason TEXT NOT NULL, ts INTEGER NOT NULL,
+        PRIMARY KEY (user, post_id)
+      );
+      CREATE INDEX IF NOT EXISTS hidden_ts ON hidden (user, ts);
       CREATE TABLE IF NOT EXISTS keys (
         id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL UNIQUE, user TEXT NOT NULL,
         label TEXT NOT NULL, created INTEGER NOT NULL, used INTEGER NOT NULL
@@ -245,6 +267,51 @@ export class Store {
       }))
   }
 
+  /** Adds to a reader's history. A post already in it keeps its first time and reason, so reloading a page writes nothing. */
+  recordHidden(
+    user: string,
+    posts: { id: string; subreddit: string; title: string; reason: string }[],
+    now = Date.now(),
+  ): void {
+    if (posts.length === 0) return
+    // One transaction: a page of posts is one write to the disk, not one each.
+    this.#db.exec('BEGIN')
+    try {
+      for (const p of posts)
+        this.#q(
+          'INSERT OR IGNORE INTO hidden (user, post_id, subreddit, title, reason, ts) VALUES (?, ?, ?, ?, ?, ?)',
+        ).run(user, p.id, p.subreddit, p.title, p.reason, now)
+      this.#db.exec('COMMIT')
+    } catch (err) {
+      if (this.#db.isTransaction) this.#db.exec('ROLLBACK')
+      throw err
+    }
+  }
+
+  /** What was hidden from a reader, newest first, and how many there are beyond the limit. */
+  hidden(user: string, limit = 200, now = Date.now()): { posts: HiddenPost[]; total: number } {
+    const since = now - HISTORY_DAYS * DAY_MS
+    const count = this.#q('SELECT COUNT(*) AS c FROM hidden WHERE user = ? AND ts > ?').get(
+      user,
+      since,
+    )
+    const posts = this.#q(
+      `SELECT h.post_id, h.subreddit, h.title, h.reason, h.ts, f.want FROM hidden h
+       LEFT JOIN feedback f ON f.user = h.user AND f.post_id = h.post_id
+       WHERE h.user = ? AND h.ts > ? ORDER BY h.ts DESC, h.rowid DESC LIMIT ?`,
+    )
+      .all(user, since, limit)
+      .map((r) => ({
+        broughtBack: r.want === 'keep',
+        postId: String(r.post_id),
+        reason: String(r.reason),
+        subreddit: String(r.subreddit),
+        title: String(r.title),
+        ts: Number(r.ts),
+      }))
+    return { posts, total: Number(count?.c ?? 0) }
+  }
+
   addKey(token: string, user: string, label: string, now = Date.now()): void {
     this.#q('INSERT INTO keys (hash, user, label, created, used) VALUES (?, ?, ?, ?, ?)').run(
       hashOf(token),
@@ -285,6 +352,7 @@ export class Store {
   prune(now = Date.now()): void {
     this.#q('DELETE FROM verdicts WHERE ts < ?').run(now - 60 * DAY_MS)
     this.#q('DELETE FROM seen WHERE ts < ?').run(now - 60 * DAY_MS)
+    this.#q('DELETE FROM hidden WHERE ts < ?').run(now - HISTORY_DAYS * DAY_MS)
     this.#q('DELETE FROM usage WHERE day < ?').run(today(now - 400 * DAY_MS))
   }
 

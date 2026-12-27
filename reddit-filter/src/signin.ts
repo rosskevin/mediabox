@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import type { Store } from './store.ts'
+import { HISTORY_DAYS, type Store } from './store.ts'
 
 /*
  * Gives a browser its own key after its owner signs in, so nobody has to copy a token around.
@@ -12,6 +12,8 @@ import type { Store } from './store.ts'
  * Step 2 has its own listener because the header is only trustworthy behind single sign-on. The API is reachable without
  * it, so if one port served both, anyone who got a request for this page past the proxy's path matching could claim to be
  * anyone.
+ *
+ * The history page is here for the same reason: it is for a person in a browser tab, so single sign-on says who is asking.
  */
 
 const GRANT_MS = 10 * 60_000
@@ -101,7 +103,7 @@ const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 
 const STYLE = `:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:3rem auto;padding:0 1rem}
 h1{font-size:1.3rem}button{font:inherit;padding:.5rem 1.2rem;border-radius:.5rem;border:1px solid;background:transparent;color:inherit;cursor:pointer}
-.code{font-size:2rem;font-weight:600;letter-spacing:.2em}li{display:flex;gap:1rem;align-items:center;justify-content:space-between;margin:.6rem 0}ul{padding:0}small{opacity:.7}`
+.code{font-size:2rem;font-weight:600;letter-spacing:.2em}li{display:flex;gap:1rem;align-items:center;justify-content:space-between;margin:.6rem 0}ul{padding:0}small{opacity:.7}h2{font-size:1.1rem;margin-top:2rem}li span{overflow-wrap:anywhere}`
 
 function page(res: ServerResponse, status: number, heading: string, body: string): void {
   res.writeHead(status, {
@@ -154,9 +156,34 @@ export function createSignIn(options: SignInOptions): Server {
       .join('')}</ul>`
   }
 
+  function history(user: string): string {
+    const { posts, total } = options.store.hidden(user)
+    const browsers = '<p><a href="/connect">Connected browsers</a></p>'
+    if (posts.length === 0)
+      return `<p>Nothing was hidden in the last ${HISTORY_DAYS} days.</p>${browsers}`
+    // In the server's time zone (TZ), since the page has no script to ask the browser for its own.
+    const day = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'long', weekday: 'long' })
+    const time = new Intl.DateTimeFormat('en', { hour: 'numeric', minute: '2-digit' })
+    const days = new Map<string, string[]>()
+    for (const p of posts) {
+      const items = days.get(day.format(p.ts)) ?? []
+      days.set(day.format(p.ts), items)
+      items.push(
+        `<li><span><a href="https://www.reddit.com/comments/${encodeURIComponent(p.postId.replace(/^t3_/, ''))}/" target="_blank" rel="noreferrer">${escapeHtml(p.title)}</a><br><small>${time.format(p.ts)} · r/${escapeHtml(p.subreddit)} · ${escapeHtml(p.reason)}${p.broughtBack ? ' · you chose to show it' : ''}</small></span></li>`,
+      )
+    }
+    const older = total > posts.length ? ` These are the newest ${posts.length}.` : ''
+    return `<p>${total} post${total === 1 ? '' : 's'} hidden in the last ${HISTORY_DAYS} days.${older}</p>${[
+      ...days,
+    ]
+      .map(([name, items]) => `<h2>${name}</h2><ul>${items.join('')}</ul>`)
+      .join('')}${browsers}`
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost')
-    if (url.pathname !== '/connect') return page(res, 404, 'Not found', '')
+    if (url.pathname !== '/connect' && url.pathname !== '/history')
+      return page(res, 404, 'Not found', '')
 
     const header = req.headers['x-forwarded-user']
     const email = (typeof header === 'string' ? header : '').trim().toLowerCase()
@@ -176,6 +203,11 @@ export function createSignIn(options: SignInOptions): Server {
         `<p>You are signed in as ${escapeHtml(email)}, which is not in this server's <code>REDDIT_FILTER_USERS</code>.</p>`,
       )
 
+    if (url.pathname === '/history')
+      return req.method === 'GET'
+        ? page(res, 200, `Hidden from ${user}`, history(user))
+        : page(res, 405, 'Not allowed', '')
+
     if (req.method === 'GET') {
       const challenge = url.searchParams.get('c') ?? ''
       if (!CHALLENGE.test(challenge))
@@ -183,7 +215,7 @@ export function createSignIn(options: SignInOptions): Server {
           res,
           200,
           `Signed in as ${user}`,
-          `<p>To connect a browser, open the reddit-filter extension's settings in it.</p>${overview(user)}`,
+          `<p>To connect a browser, open the reddit-filter extension's settings in it.</p><p><a href="/history">What was hidden lately</a></p>${overview(user)}`,
         )
       return page(
         res,

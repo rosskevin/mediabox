@@ -25,6 +25,8 @@ const pipeline = new Pipeline({
   classifier,
   config: new ConfigStore(s.configPath, log),
   dailyPostLimit: s.dailyPostLimit,
+  // Only people who can sign in have a history page to read it on.
+  history: new Set(users.values()),
   log,
   store,
 })

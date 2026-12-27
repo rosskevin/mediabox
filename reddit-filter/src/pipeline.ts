@@ -18,6 +18,8 @@ export interface PipelineOptions {
   classifier: Classifier | null
   /** Most posts sent to the classifier per UTC day. Past it, posts are shown unclassified. */
   dailyPostLimit: number
+  /** Whose hidden posts to remember for the history page. Nobody by default. */
+  history?: Set<string>
   batchSize?: number
   concurrency?: number
   log?: (message: string) => void
@@ -65,6 +67,7 @@ export class Pipeline {
   #store: Store
   #classifier: Classifier | null
   #dailyPostLimit: number
+  #history: Set<string>
   #batchSize: number
   #concurrency: number
   #log: (message: string) => void
@@ -84,6 +87,7 @@ export class Pipeline {
     this.#store = options.store
     this.#classifier = options.classifier
     this.#dailyPostLimit = options.dailyPostLimit
+    this.#history = options.history ?? new Set()
     this.#batchSize = options.batchSize ?? 25
     this.#concurrency = options.concurrency ?? 2
     this.#log = options.log ?? console.log
@@ -103,7 +107,24 @@ export class Pipeline {
         false,
       )
     }
+    this.#remember(user.name, posts, verdicts)
     return { pending: waiting.map((job) => job.post.id), verdicts }
+  }
+
+  /** Notes what was hidden for the history page. That is a nicety: if it fails, filtering carries on. */
+  #remember(userName: string, posts: PostIn[], verdicts: Record<string, Verdict>): void {
+    if (!this.#history.has(userName)) return
+    const hidden = posts.flatMap((post) => {
+      const v = verdicts[post.id]
+      return v?.hide
+        ? [{ id: post.id, reason: v.reason ?? '', subreddit: post.subreddit, title: post.title }]
+        : []
+    })
+    try {
+      this.#store.recordHidden(userName, hidden, this.#now())
+    } catch (err) {
+      this.#log(`history: could not save ${hidden.length} post(s): ${(err as Error).message}`)
+    }
   }
 
   /** The reader overrides the decision for one post. It wins from now on and teaches the classifier. */

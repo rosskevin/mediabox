@@ -125,6 +125,8 @@ curl -H "Authorization: Bearer <token>" https://reddit-filter.<domain>/v1/usage 
 * `REDDIT_FILTER_DAILY_POST_LIMIT` (default 3000) caps the posts sent to the classifier per UTC day.
   Past it, posts are shown unclassified.
 * `https://reddit-filter.<domain>/connect` lists the browsers you connected by signing in, and removes them.
+* `https://reddit-filter.<domain>/history` lists what was hidden from you and why. For people in
+  `REDDIT_FILTER_USERS`, the server keeps the title and subreddit of each hidden post for 7 days for this.
 * A classifier verdict is stored per post, so nothing is classified twice. Verdicts and repeat history
   are pruned after 60 days.
 * When the classifier fails, the service pauses it (one minute for a blip, fifteen for a bad key, spent
@@ -166,10 +168,10 @@ itself instead:
 * each token is limited to 600 requests a minute, and classifier spend is capped per day;
 * post titles are passed to the model as data, with an instruction never to act on them.
 
-With `reddit-filter-oauth.yml`, one page, `/connect`, is behind SSO. It runs on a port of its own (8081)
-because it believes the `X-Forwarded-User` header that single sign-on adds; the API port ignores that
+With `reddit-filter-oauth.yml`, two pages, `/connect` and `/history`, are behind SSO. They run on a port of
+their own (8081) because they believe the `X-Forwarded-User` header that single sign-on adds; the API port ignores that
 header. Do not publish port 8081 or route to it without SSO, and note that other containers on the `web`
-network can reach it directly. Only the addresses in `REDDIT_FILTER_USERS` get past it, whoever else your
+network can reach it directly. Only the addresses in `REDDIT_FILTER_USERS` get past them, whoever else your
 SSO lets in.
 
 To shut out a browser, remove it at `/connect`. To shut out a person, take them off
