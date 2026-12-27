@@ -172,7 +172,8 @@ change it in `.env`, `./mb up`, and reinstall the userscript from the new link.
 
 ## Development
 
-Node 22.18 or newer runs the TypeScript directly; there is no build step and no runtime dependency.
+Node runs the TypeScript directly; there is no build step and no runtime dependency. The pnpm commands below use
+the Node version pinned in `package.json` (`devEngines`), which pnpm downloads, whatever version you have installed.
 
 ```sh
 cd reddit-filter
