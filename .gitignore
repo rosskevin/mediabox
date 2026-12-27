@@ -1,3 +1,4 @@
 # .env.template must be copied
 .env
 .env.swp
+tmp
