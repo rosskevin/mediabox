@@ -1,0 +1,9 @@
+# Supply-chain cooldown: never install a dependency version published within the last 7 days (10080 minutes), since a
+# compromised release is usually pulled within hours to days.
+minimumReleaseAge: 10080
+minimumReleaseAgeExclude:
+  - '@alienfast/*'
+blockExoticSubdeps: true
+
+# pnpm blocks dependency build scripts by default; only packages mapped to `true` may run them.
+allowBuilds: {}

@@ -1,0 +1,9 @@
+node_modules
+test
+data
+config
+*.md
+tsconfig.json
+pnpm-lock.yaml
+pnpm-workspace.yaml
+biome.jsonc

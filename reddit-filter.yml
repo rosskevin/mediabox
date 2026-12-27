@@ -1,0 +1,37 @@
+version: "3.3"
+
+#
+# Personal Reddit feed filter.  Rules and an LLM classifier live here; a browser extension (or userscript) asks this
+#   service what to hide.  See reddit-filter/README.md for setup.
+#
+# NOTE: this router is intentionally not behind SSO, with or without reddit-filter-oauth.yml.  The browser calls it from
+#   reddit.com in the background and cannot follow an SSO redirect, so the service checks each browser's key itself.
+#   It has to be reachable from wherever you browse: if EXPOSED_IP_ALLOWLIST is restricted to your home network, filtering
+#   simply stops (and everything is shown) while a device is away from home.
+#
+services:
+  reddit-filter:
+    build: ./reddit-filter
+    image: mediabox/reddit-filter
+    container_name: reddit-filter
+    user: ${PUID}:${PGID}
+    networks:
+      - web
+    environment:
+      - TZ=${TIMEZONE}
+      - PUBLIC_URL=https://reddit-filter.${DOMAIN}
+      - REDDIT_FILTER_TOKENS=${REDDIT_FILTER_TOKENS:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - CLASSIFIER_MODEL=${REDDIT_FILTER_MODEL:-claude-haiku-5-5}
+      - CLASSIFIER_DAILY_POST_LIMIT=${REDDIT_FILTER_DAILY_POST_LIMIT:-3000}
+    volumes:
+      # config.json (your rules) is re-read when it changes; the database holds verdicts, feedback and usage
+      - ${CONTAINERS}/reddit-filter/config:/config:ro
+      - ${CONTAINERS}/reddit-filter/data:/data
+    labels:
+      # built locally, so no watchtower label: `./mb update` rebuilds it
+      - traefik.enable=true
+      - traefik.http.routers.reddit-filter.entrypoints=https
+      - traefik.http.services.reddit-filter.loadbalancer.server.port=8080
+      - traefik.http.routers.reddit-filter.middlewares=exposedAllowList@docker
+    restart: unless-stopped

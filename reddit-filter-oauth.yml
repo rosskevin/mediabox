@@ -1,0 +1,20 @@
+version: "3.3"
+
+#
+# Lets people connect the reddit-filter browser extension by signing in with Google.  See reddit-filter/README.md for setup.
+#
+# Only the sign-in page is behind SSO, unlike the other *-oauth.yml files.  The extension's own calls run in the background
+#   and cannot follow an SSO redirect, so they carry the key that signing in gave that browser.
+#
+services:
+  reddit-filter:
+    environment:
+      - REDDIT_FILTER_USERS=${REDDIT_FILTER_USERS:-}
+    labels:
+      # two services on one container, so each router has to name its own
+      - traefik.http.routers.reddit-filter.service=reddit-filter
+      - traefik.http.routers.reddit-filter-signin.rule=Host(`reddit-filter.${DOMAIN}`) && Path(`/connect`)
+      - traefik.http.routers.reddit-filter-signin.entrypoints=https
+      - traefik.http.routers.reddit-filter-signin.middlewares=chain-oauth@docker
+      - traefik.http.routers.reddit-filter-signin.service=reddit-filter-signin
+      - traefik.http.services.reddit-filter-signin.loadbalancer.server.port=8081

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>reddit-filter settings</title>
+<link rel="stylesheet" href="pages.css">
+<body class="options">
+<h1>reddit-filter</h1>
+
+<section id="connected" hidden>
+  <p>This browser is connected to <strong id="host"></strong> as <strong id="user"></strong>.</p>
+  <button id="disconnect" type="button">Disconnect</button>
+</section>
+
+<section id="waiting" hidden>
+  <p>A sign-in page has opened. Check that it shows this number, then tap <strong>Allow</strong> there.</p>
+  <p class="code" id="code"></p>
+  <button id="reopen" type="button">Open the page again</button>
+  <button id="cancel" type="button">Cancel</button>
+</section>
+
+<form id="form" hidden>
+  <label for="address">Address of your server</label>
+  <input id="address" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="reddit-filter.example.com">
+  <p class="quiet">Firefox will ask for permission to reach it. The titles, subreddits, authors and links of the posts in your feed are sent there, and nowhere else by this extension.</p>
+  <button type="submit">Connect</button>
+</form>
+
+<p id="problem" class="problem" role="alert"></p>
+<script src="connect.js"></script>
+<script src="options.js"></script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+{
+  "action": {
+    "default_icon": "icons/icon.svg",
+    "default_popup": "popup.html",
+    "default_title": "reddit-filter"
+  },
+  "background": { "scripts": ["background.js"] },
+  "browser_specific_settings": {
+    "gecko": {
+      "data_collection_permissions": { "required": ["websiteContent"] },
+      "id": "reddit-filter@mediabox",
+      "strict_min_version": "140.0"
+    },
+    "gecko_android": { "strict_min_version": "142.0" }
+  },
+  "content_scripts": [
+    {
+      "js": ["feed.js", "content.js"],
+      "matches": ["https://www.reddit.com/*", "https://sh.reddit.com/*"],
+      "run_at": "document_start"
+    }
+  ],
+  "description": "Hides Reddit feed posts according to rules held on your own server.",
+  "homepage_url": "https://github.com/rosskevin/mediabox/tree/master/reddit-filter",
+  "icons": { "48": "icons/icon.svg", "96": "icons/icon.svg" },
+  "manifest_version": 3,
+  "name": "reddit-filter",
+  "optional_host_permissions": ["https://*/*", "http://localhost/*"],
+  "options_ui": { "open_in_tab": true, "page": "options.html" },
+  "permissions": ["storage"],
+  "version": "0.1.0"
+}

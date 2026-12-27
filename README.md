@@ -30,6 +30,10 @@ NOTE: These are listed in the order I recommend they are layered and tested duri
 * [Plex](https://www.plex.tv/) - Medial library - NOTE: in initial config, connect to `http://<my-local-ip>:32400/web` first to complete the setup wizard.  Plex differs from every other container and uses `host` networking, therefore enable `Remote` access, port forward `32400` to `<my-local-ip>` and then you may access remotely via https://app.plex.tv.  Using `host` networking makes configuration easier, and ensures traffic runs unrestricted and local devices can easily discover the server.  The not-so-big-deal-downside is that plex.example.com no longer is your go-to url.
 * [Organizr](https://github.com/causefx/Organizr) - Organize a single page with tabs to manage all services
 
+### Reddit filter
+<sub>`reddit-filter.yml` and optional `reddit-filter-oauth.yml`</sub>
+* [reddit-filter](reddit-filter/README.md) - Personal Reddit feed filter: hide subreddits, domains and title words by rule, and repetitive posts with an LLM classifier.  A Firefox extension or userscript in each browser asks this service what to hide.  See the [usage guide](reddit-filter/USAGE.md) for writing rules and day-to-day use.
+
 ### Optional additions
 NOTE: updates likely needed here.
 * [OpenVPN](https://github.com/dperson/openvpn-client) - vpn client

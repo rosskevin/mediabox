@@ -1,0 +1,4 @@
+node_modules
+# local runs only; on the server these live under ${CONTAINERS}/reddit-filter
+data
+config

@@ -1,0 +1,25 @@
+{
+  "defaults": {
+    "hide": {
+      "authors": [],
+      "domains": ["irishstar.com", "dailybeast.com"],
+      "flairs": [],
+      "subreddits": ["/[Ii]ndia(?!na)/", "/^gta/i", "/anime/i"],
+      "titles": ["/\\b(quietly|slams)\\b/i"]
+    },
+    "keep": {
+      "subreddits": ["IndianCountry"]
+    },
+    "subreddits": {
+      "iracing": {
+        "instructions": "Hide beginner questions (which wheel, pedals or rig to buy, is it worth it, how do I get started) and recurring complaints about pricing, netcode or protests. Keep news, releases, results, setups and anything technical.",
+        "keep": { "flairs": ["Release Notes"] },
+        "repeat": { "days": 7, "limit": 2 }
+      }
+    }
+  },
+  "users": {
+    "me": {},
+    "partner": {}
+  }
+}

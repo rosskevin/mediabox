@@ -1,0 +1,38 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "extends": ["@alienfast/biome-config/base"],
+  "files": {
+    "includes": ["**", "!data", "!config", "!**/*.svg", "!**/*.md", "!**/*.yaml"]
+  },
+  "linter": {
+    "rules": {
+      // tsc checks the imports; this rule does not follow .ts extensions.
+      "correctness": { "noUnresolvedImports": "off" },
+      // node:test calls it test().
+      "style": { "useConsistentTestIt": "off" }
+    }
+  },
+  "overrides": [
+    {
+      // Loaded as plain scripts, not modules, so "use strict" does something. Biome assumes modules because of package.json's "type".
+      "includes": ["extension/*.js", "userscript/*.js"],
+      "linter": { "rules": { "suspicious": { "noRedundantUseStrict": "off" } } }
+    },
+    {
+      // They define globals for the script loaded after them.
+      "includes": ["extension/feed.js", "extension/connect.js"],
+      "linter": { "rules": { "correctness": { "noUnusedVariables": "off" } } }
+    },
+    {
+      "assist": { "actions": { "source": { "useSortedKeys": "off" } } },
+      // Key order is part of the prompt here: the model reads the posts, and writes its answer, in the order the keys are given.
+      "includes": ["src/classifier.ts"]
+    },
+    {
+      // In a test, a value that is not there should fail right where it is used.
+      "includes": ["test/**"],
+      "linter": { "rules": { "style": { "noNonNullAssertion": "off" } } }
+    }
+  ],
+  "vcs": { "clientKind": "git", "enabled": true, "useIgnoreFile": true }
+}

@@ -1,0 +1,30 @@
+{
+  "description": "Personal Reddit feed filter: rules and an LLM classifier on your own server, applied in the browser by a thin extension or userscript.",
+  "devDependencies": {
+    "@alienfast/biome-config": "^1.0.7",
+    "@biomejs/biome": "^2.5.14",
+    "@types/jsdom": "^30.0.0",
+    "@types/node": "^22.20.8",
+    "jsdom": "^31.3.0",
+    "typescript": "^7.1.2",
+    "web-ext": "^10.10.0"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "name": "reddit-filter",
+  "packageManager": "pnpm@12.12.1+sha512.b7f98934c0b1f29a65f5da52f2d7f994e7faad573ffdddea1497fb4dcb5aec051590ee7c7d95a38172b4bfae103a5b83edf2ee866e11731c2cafa96063610ac5",
+  "private": true,
+  "scripts": {
+    "check": "pnpm run check-biome && pnpm run \"/^(check-types|check-extension|test)$/\"",
+    "check-biome": "biome check --write",
+    "check-extension": "web-ext lint --source-dir extension",
+    "check-types": "tsc --noEmit",
+    "cli": "node --disable-warning=ExperimentalWarning src/cli.ts",
+    "extension": "web-ext run --source-dir extension --start-url https://www.reddit.com/",
+    "start": "node --disable-warning=ExperimentalWarning src/main.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.ts\""
+  },
+  "type": "module",
+  "version": "0.1.0"
+}
