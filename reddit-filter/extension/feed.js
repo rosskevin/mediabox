@@ -17,6 +17,9 @@ function redditFilterFeed(options) {
     ad: 'shreddit-ad-post',
     feed: 'shreddit-feed',
     flair: 'shreddit-post-flair',
+    // A post's three-dot menu, and the items in it that ours goes after: the first one there is.
+    menu: 'shreddit-post-overflow-menu',
+    menuItem: '#post-overflow-hide, #post-overflow-report',
     post: 'shreddit-post',
     wrap: 'article',
   }
@@ -38,6 +41,9 @@ function redditFilterFeed(options) {
   const SLOW_WAIT_MS = 7000 // how long the server may wait for the classifier on the second ask
   const SLOW_TIMEOUT_MS = 10000
   const BREAK_MS = 60000 // after two failures in a row, stop holding posts for this long
+
+  const MENU_MS = 100 // a menu that is still loading is looked at again this often,
+  const MENU_TRIES = 30 // and up to this many times
 
   const READ_TRIES = 20 // a post whose attributes are not there yet is looked at again, up to this often
 
@@ -136,6 +142,79 @@ function redditFilterFeed(options) {
         ? `hidden · ${e.reason || 'rule'}`
         : `shown${e.reason ? ` · ${e.reason}` : ''}`
     e.bar.lastChild.textContent = e.state === 'hide' ? 'show this' : 'hide this'
+  }
+
+  // Reddit builds a post's menu in a shadow root, where the observer does not see it, so the item is added when it is opened.
+  function onClick(ev) {
+    const path = ev.composedPath()
+    const menu = path.find((n) => n.localName === SEL.menu)
+    const post = menu && path.find((n) => n.localName === SEL.post)
+    if (post) addMenuItem(menu, post.getAttribute(ATTR.id), MENU_TRIES)
+  }
+
+  function addMenuItem(menu, id, triesLeft) {
+    const e = entries.get(id)
+    if (!observer || !e) return
+    const root = menu.shadowRoot
+    const old = root?.querySelector('[data-rf-item]')
+    if (e.state === 'hide') return old?.remove()
+    if (old) return
+    const like = root?.querySelector(SEL.menuItem)
+    if (!like) {
+      if (triesLeft > 0) setTimeout(() => addMenuItem(menu, id, triesLeft - 1), MENU_MS)
+      return
+    }
+    // A copy of Reddit's own item looks right in any theme and layout. Its click handler is not copied.
+    const item = like.cloneNode(true)
+    item.removeAttribute('id')
+    item.setAttribute('data-rf-item', '')
+    const label = [...item.querySelectorAll('*')].find(
+      (n) => !n.children.length && (n.textContent || '').trim(),
+    )
+    if (!label) return
+    label.textContent = 'Low quality'
+    const icon = item.querySelector('svg')
+    if (icon) icon.replaceWith(thumbDown())
+    item.addEventListener('click', () => {
+      // After Reddit has seen the click and closed the menu: hiding the post first could leave the page unable to scroll.
+      setTimeout(() => {
+        const dropdown = item.closest('[open]')
+        if (dropdown) dropdown.removeAttribute('open')
+        const now = entries.get(id)
+        if (now && now.state !== 'hide') sendFeedback(now)
+      }, 50)
+    })
+    // The menu itself may see the click, to close; the post around it would take it as "open this post".
+    if (!menu.hasAttribute('data-rf-menu')) {
+      menu.setAttribute('data-rf-menu', '')
+      menu.addEventListener('click', (ev) => {
+        if (ev.composedPath().some((n) => n.hasAttribute?.('data-rf-item'))) ev.stopPropagation()
+      })
+    }
+    const wrapper = like.parentElement
+    ;(wrapper?.localName === 'faceplate-tracker' ? wrapper : like).after(item)
+  }
+
+  function thumbDown() {
+    const ns = 'http://www.w3.org/2000/svg'
+    const svg = document.createElementNS(ns, 'svg')
+    const attributes = {
+      'aria-hidden': 'true',
+      fill: 'none',
+      height: '20',
+      stroke: 'currentColor',
+      'stroke-width': '1.8',
+      viewBox: '0 0 24 24',
+      width: '20',
+    }
+    for (const k of Object.keys(attributes)) svg.setAttribute(k, attributes[k])
+    const path = document.createElementNS(ns, 'path')
+    path.setAttribute(
+      'd',
+      'M10 15v4a3 3 0 0 0 3 3l4-9V2H5.7a2 2 0 0 0-2 1.7l-1.4 9a2 2 0 0 0 2 2.3zM17 2h2.7A2.3 2.3 0 0 1 22 4v7a2.3 2.3 0 0 1-2.3 2H17',
+    )
+    svg.appendChild(path)
+    return svg
   }
 
   function sendFeedback(e) {
@@ -277,6 +356,7 @@ function redditFilterFeed(options) {
       subtree: true,
     })
     document.addEventListener('DOMContentLoaded', scheduleScan)
+    document.addEventListener('click', onClick, true)
     scheduleScan()
   }
 
@@ -284,6 +364,10 @@ function redditFilterFeed(options) {
     observer.disconnect()
     observer = null
     document.removeEventListener('DOMContentLoaded', scheduleScan)
+    document.removeEventListener('click', onClick, true)
+    document.querySelectorAll(SEL.menu).forEach((menu) => {
+      menu.shadowRoot?.querySelector('[data-rf-item]')?.remove()
+    })
     run++
     clearTimeout(scanTimer)
     clearTimeout(flushTimer)

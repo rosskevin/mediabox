@@ -399,6 +399,100 @@ both('review mode shows what was hidden and why, and sends corrections', async (
   p.close()
 })
 
+/** A post's three-dot menu, as Reddit built it in December 2026. */
+function addMenu(p: ReturnType<typeof open>, id: string) {
+  const menu = p.doc.createElement('shreddit-post-overflow-menu')
+  const item = (name: string, label: string) =>
+    `<li id="post-overflow-${name}" role="presentation"><div role="menuitem" class="flex"><span><span><svg></svg></span><span><span class="text-body-2">${label}</span><span class="text-caption-1"></span></span></span></div></li>`
+  menu.attachShadow({
+    mode: 'open',
+  }).innerHTML = `<div><rpl-dropdown open><button>...</button><faceplate-menu slot="content">${item('save', 'Save')}${item('hide', 'Hide')}${item('report', 'Report')}</faceplate-menu></rpl-dropdown></div>`
+  p.doc.getElementById(id)!.appendChild(menu)
+  const root = menu.shadowRoot!
+  return {
+    items: () => [...root.querySelectorAll('li')].map((li) => li.textContent),
+    ours: () => root.querySelector<HTMLElement>('[data-rf-item] [role=menuitem]'),
+    root,
+    tap: () => root.querySelector('button')!.click(),
+  }
+}
+
+both(
+  "a post's own menu gets a Low quality item, which hides the post and tells the server",
+  async (page) => {
+    const p = page(FEED, (sent) =>
+      sent.url.endsWith('/v1/feedback') ? { json: { ok: true } } : HIDE_A1,
+    )
+    const menu = addMenu(p, 't3_a2')
+    const opened = addMenu(p, 't3_open')
+    await sleep(250)
+    assert.deepEqual(
+      menu.items(),
+      ['Save', 'Hide', 'Report'],
+      'nothing is added until it is opened',
+    )
+
+    menu.tap()
+    menu.tap()
+    assert.deepEqual(menu.items(), ['Save', 'Hide', 'Low quality', 'Report'], 'and then once')
+    assert.equal(menu.root.querySelectorAll('#post-overflow-hide').length, 1)
+    opened.tap()
+    assert.equal(opened.ours(), null, 'not on a post outside a feed')
+
+    let reachedPost = 0
+    let reachedMenu = 0
+    p.doc.getElementById('t3_a2')!.addEventListener('click', () => {
+      reachedPost++
+    })
+    menu.root.querySelector('rpl-dropdown')!.addEventListener('click', () => {
+      reachedMenu++
+    })
+    menu.ours()!.click()
+    await sleep(120)
+    assert.deepEqual(
+      [reachedMenu, reachedPost],
+      [1, 0],
+      'the menu can close, the post does not open',
+    )
+    assert.equal(menu.root.querySelector('rpl-dropdown')!.hasAttribute('open'), false)
+    const feedback = p.sent.filter((s) => s.url.endsWith('/v1/feedback'))
+    assert.deepEqual(
+      feedback.map((s) => [s.body.want, s.body.post.id]),
+      [['hide', 't3_a2']],
+    )
+    assert.equal(p.article('t3_a2').style.display, 'none')
+    p.close()
+  },
+)
+
+both('a menu that is still loading gets its item once it is there', async (page) => {
+  const p = page(FEED, () => HIDE_A1)
+  const menu = addMenu(p, 't3_a2')
+  const items = menu.root.querySelector('faceplate-menu')!
+  const html = items.innerHTML
+  items.innerHTML = ''
+  await sleep(250)
+  menu.tap()
+  assert.equal(menu.ours(), null)
+  items.innerHTML = html
+  await sleep(150)
+  assert.deepEqual(menu.items(), ['Save', 'Hide', 'Low quality', 'Report'])
+  p.close()
+})
+
+test('extension: switching it off takes the menu item away', async () => {
+  const p = open('extension', FEED, () => HIDE_A1)
+  const menu = addMenu(p, 't3_a2')
+  await sleep(250)
+  menu.tap()
+  assert.ok(menu.ours())
+  p.extension!.set('enabled', false)
+  await sleep(30)
+  menu.tap()
+  assert.deepEqual(menu.items(), ['Save', 'Hide', 'Report'])
+  p.close()
+})
+
 both('a post opened outside a feed page makes no request at all', async (page) => {
   const p = page(
     '<shreddit-post id="t3_open" post-title="The post you opened" subreddit-name="Animemes"></shreddit-post>',

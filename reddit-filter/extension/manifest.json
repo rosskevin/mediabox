@@ -29,5 +29,5 @@
   "optional_host_permissions": ["https://*/*", "http://localhost/*"],
   "options_ui": { "open_in_tab": true, "page": "options.html" },
   "permissions": ["storage"],
-  "version": "0.1.0"
+  "version": "0.2.0"
 }
