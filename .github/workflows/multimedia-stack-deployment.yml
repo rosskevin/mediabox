@@ -2,31 +2,41 @@ name: Multimedia Stack Deployment
 
 on:
   push:
-    # Publish `master` as Docker `latest` image.
     branches:
       - master
-
-    # Run tests for any tags.
     tags:
       - v*
 
-  # Run tests for any PRs.
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   test:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v7
 
-      - name: Main Stack Deployment + VPN Protected Torrenting
+      # Resolves each COMPOSE_FILE chain the way ./mb does, without starting any container.
+      - name: Validate the compose file chains
         env:
-          PUID: 1000
-          PGID: 1000
-          # DATA: /data
-          CONTAINERS: /data/containers
           DOWNLOADS: /data/downloads
-          ORGANIZR_TAG: latest
-          DELUGE_THEME: darker
-        run: docker-compose -f yml -f torrents-on-vpn.yml up -d
+        run: |
+          failed=0
+          while read -r chain; do
+            echo "$chain"
+            if ! COMPOSE_FILE=$chain docker compose --env-file .env.template config --quiet </dev/null; then
+              echo "::error::Invalid compose chain: $chain"
+              failed=1
+            fi
+          done <<'CHAINS'
+          traefik-cloudflare.yml
+          traefik-cloudflare.yml:traefik-oauth.yml
+          traefik-cloudflare.yml:traefik-oauth.yml:misc.yml:misc-oauth.yml:multimedia.yml:multimedia-oauth.yml
+          traefik-cloudflare.yml:traefik-oauth.yml:torrents.yml:torrents-on-network.yml:torrents-oauth.yml
+          traefik-cloudflare.yml:traefik-oauth.yml:vpn.yml:vpn-oauth.yml:torrents.yml:torrents-on-vpn.yml:torrents-oauth.yml
+          traefik-cloudflare.yml:traefik-oauth.yml:reddit-filter.yml:reddit-filter-oauth.yml
+          CHAINS
+          exit "$failed"
