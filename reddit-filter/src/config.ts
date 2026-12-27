@@ -4,8 +4,8 @@ import { readFileSync, statSync } from 'node:fs'
  * Rules file. JSON, edited on the server, re-read when it changes (no restart).
  *
  * {
- *   "defaults": { "hide": {...}, "keep": {...}, "subreddits": {...} },   // applies to everyone
- *   "users":    { "<name>": { "hide": {...}, "keep": {...}, "subreddits": {...} } }
+ *   "defaults": { "hide": {...}, "keep": {...}, "instructions": "...", "subreddits": {...} },   // applies to everyone
+ *   "users":    { "<name>": { "hide": {...}, "keep": {...}, "instructions": "...", "subreddits": {...} } }
  * }
  *
  * "keep" lists exceptions: a post that matches one is always shown, whatever "hide" or the classifier
@@ -33,8 +33,12 @@ export interface RuleSet {
 }
 
 export interface SubredditConfig {
-  /** Plain-English instructions for the classifier. Empty = none. */
+  /** Plain-English instructions for the classifier: the subreddit's own, then the general ones. Empty = none. */
   instructions: string
+  /** The general instructions apply here. */
+  general: boolean
+  /** They are all there is, so posts from here can go in one request with other such subreddits. */
+  shared: boolean
   /** Hide a recurring topic once this many posts on it have been shown. 0 = off. */
   repeatLimit: number
   /** Window for the repeat count, in days. */
@@ -52,6 +56,8 @@ export interface UserConfig {
   keep: RuleSet
   /** Keyed by lower-case subreddit name. */
   subreddits: Map<string, SubredditConfig>
+  /** Every subreddit that is not in `subreddits`. */
+  elsewhere: SubredditConfig
 }
 
 export interface Config {
@@ -69,12 +75,14 @@ interface RawHide {
   authors?: unknown
 }
 interface RawSubreddit {
+  general?: unknown
   instructions?: unknown
   repeat?: unknown
   hide?: unknown
   keep?: unknown
 }
 interface RawProfile {
+  instructions?: unknown
   hide?: unknown
   keep?: unknown
   subreddits?: unknown
@@ -156,7 +164,14 @@ function compileHide(lists: Record<(typeof HIDE_KEYS)[number], string[]>, where:
   return out
 }
 
+function rawInstructions(value: unknown, where: string): string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'string') throw new ConfigError(`${where}.instructions: expected text`)
+  return value.trim().slice(0, 2000)
+}
+
 interface FlatSubreddit {
+  general: boolean
   instructions: string
   repeatLimit: number
   repeatDays: number
@@ -170,8 +185,10 @@ function rawSubreddit(value: unknown, where: string): RawSub {
   if (!isObject(value)) throw new ConfigError(`${where}: expected an object`)
   const s = value as RawSubreddit & Record<string, unknown>
   for (const key of Object.keys(s)) {
-    if (!['instructions', 'repeat', 'hide', 'keep'].includes(key))
-      throw new ConfigError(`${where}: unknown key "${key}" (use instructions, repeat, hide, keep)`)
+    if (!['instructions', 'general', 'repeat', 'hide', 'keep'].includes(key))
+      throw new ConfigError(
+        `${where}: unknown key "${key}" (use instructions, general, repeat, hide, keep)`,
+      )
   }
   const out: RawSub = {
     hide: rawHide(s.hide, `${where}.hide`),
@@ -181,10 +198,11 @@ function rawSubreddit(value: unknown, where: string): RawSub {
     throw new ConfigError(`${where}.hide.subreddits: not allowed inside a subreddit`)
   if (out.keep.subreddits.length)
     throw new ConfigError(`${where}.keep.subreddits: not allowed inside a subreddit`)
-  if (s.instructions !== undefined) {
-    if (typeof s.instructions !== 'string')
-      throw new ConfigError(`${where}.instructions: expected text`)
-    out.instructions = s.instructions.trim().slice(0, 2000)
+  out.instructions = rawInstructions(s.instructions, where)
+  if (s.general !== undefined) {
+    if (typeof s.general !== 'boolean')
+      throw new ConfigError(`${where}.general: expected true or false`)
+    out.general = s.general
   }
   if (s.repeat !== undefined) {
     if (!isObject(s.repeat))
@@ -204,8 +222,10 @@ function rawProfile(value: unknown, where: string) {
   if (value !== undefined && !isObject(value)) throw new ConfigError(`${where}: expected an object`)
   const p = (value ?? {}) as RawProfile & Record<string, unknown>
   for (const key of Object.keys(p)) {
-    if (!['hide', 'keep', 'subreddits'].includes(key))
-      throw new ConfigError(`${where}: unknown key "${key}" (use hide, keep, subreddits)`)
+    if (!['hide', 'keep', 'instructions', 'subreddits'].includes(key))
+      throw new ConfigError(
+        `${where}: unknown key "${key}" (use hide, keep, instructions, subreddits)`,
+      )
   }
   if (p.subreddits !== undefined && !isObject(p.subreddits))
     throw new ConfigError(`${where}.subreddits: expected an object keyed by subreddit name`)
@@ -221,6 +241,7 @@ function rawProfile(value: unknown, where: string) {
   }
   return {
     hide: rawHide(p.hide, `${where}.hide`),
+    instructions: rawInstructions(p.instructions, where),
     keep: rawHide(p.keep, `${where}.keep`),
     subreddits,
   }
@@ -243,6 +264,7 @@ function merge(base: Profile, user: Profile): Profile {
       continue
     }
     subreddits.set(name, {
+      general: sub.general ?? b.general,
       hide: add(b.hide, sub.hide),
       instructions: sub.instructions ?? b.instructions,
       keep: add(b.keep, sub.keep),
@@ -250,21 +272,38 @@ function merge(base: Profile, user: Profile): Profile {
       repeatLimit: sub.repeatLimit ?? b.repeatLimit,
     })
   }
-  return { hide: add(base.hide, user.hide), keep: add(base.keep, user.keep), subreddits }
+  return {
+    hide: add(base.hide, user.hide),
+    instructions: user.instructions ?? base.instructions,
+    keep: add(base.keep, user.keep),
+    subreddits,
+  }
 }
 
 function compileProfile(name: string, profile: Profile, where: string): UserConfig {
-  const subreddits = new Map<string, SubredditConfig>()
-  for (const [sub, s] of profile.subreddits) {
-    subreddits.set(sub, {
-      hide: compileHide(s.hide, `${where}.subreddits.${sub}.hide`),
-      instructions: s.instructions ?? '',
-      keep: compileHide(s.keep, `${where}.subreddits.${sub}.keep`),
+  const everywhere = profile.instructions ?? ''
+  const compileSub = (s: RawSub, at: string): SubredditConfig => {
+    const own = s.instructions ?? ''
+    const general = everywhere !== '' && s.general !== false
+    const repeatLimit = s.repeatLimit ?? 0
+    return {
+      general,
+      hide: compileHide(s.hide, `${at}.hide`),
+      instructions: [own, general ? everywhere : ''].filter(Boolean).join('\n'),
+      keep: compileHide(s.keep, `${at}.keep`),
       repeatDays: s.repeatDays ?? 7,
-      repeatLimit: s.repeatLimit ?? 0,
-    })
+      repeatLimit,
+      shared: general && own === '' && repeatLimit === 0,
+    }
   }
+  const subreddits = new Map<string, SubredditConfig>()
+  for (const [sub, s] of profile.subreddits)
+    subreddits.set(sub, compileSub(s, `${where}.subreddits.${sub}`))
   return {
+    elsewhere: compileSub(
+      { hide: rawHide(undefined, where), keep: rawHide(undefined, where) },
+      where,
+    ),
     hide: compileHide(profile.hide, `${where}.hide`),
     keep: compileHide(profile.keep, `${where}.keep`),
     name,
@@ -297,6 +336,9 @@ export const emptyConfig = (): Config => parseConfig({})
 export function userConfig(config: Config, name: string): UserConfig {
   return config.users.get(name) ?? { ...config.defaults, name }
 }
+
+export const subredditConfig = (user: UserConfig, subreddit: string): SubredditConfig =>
+  user.subreddits.get(subreddit.toLowerCase()) ?? user.elsewhere
 
 /** Does this subreddit need the classifier at all? */
 export const needsClassifier = (sub: SubredditConfig): boolean =>

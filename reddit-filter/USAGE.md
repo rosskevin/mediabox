@@ -37,6 +37,13 @@ browser is connected, and whether the classifier is running, paused or out of bu
 turns filtering off and on in this browser at once, without reloading the page. *Settings* connects or
 disconnects the browser. The userscript has none of this; it is switched off in Violentmonkey.
 
+### Flagging a low-quality post
+
+Open a post's three-dot menu and tap **Low quality**. The post disappears for you, and it becomes an
+example for the classifier: with [general instructions](#instructions-for-every-subreddit), for new posts
+everywhere, otherwise for new posts in that subreddit. Reddit is told nothing. To undo it, tap the
+**N hidden** pill and then **show this** on the post.
+
 ### Reviewing and correcting
 
 Tap the **N hidden** pill. Hidden posts come back, outlined, each with the reason it was hidden:
@@ -48,7 +55,8 @@ Tap the **N hidden** pill. Hidden posts come back, outlined, each with the reaso
 Each hidden post has a **show this** button, and each visible post a **hide this** button. A correction:
 
 * applies to that post, for you, from then on, whatever the rules say;
-* is given to the classifier as an example for new posts in that subreddit (your most recent 20).
+* is given to the classifier as an example for new posts in that subreddit, or everywhere if you have
+  [general instructions](#instructions-for-every-subreddit) (your most recent 20, that subreddit's first).
 
 Tap the pill again to leave review mode. If a fixed rule is hiding too much, a correction only fixes
 that one post; fix the rule itself (or add an exception, below).
@@ -77,9 +85,11 @@ is wrong and where, for example `defaults.hide.titles[0]: "/(x/" is not a valid 
   "defaults": {
     "hide": { "subreddits": [], "domains": [], "titles": [], "flairs": [], "authors": [] },
     "keep": { "subreddits": [], "domains": [], "titles": [], "flairs": [], "authors": [] },
+    "instructions": "what you do not want to see in any subreddit, in plain English",
     "subreddits": {
       "<subreddit name>": {
         "instructions": "what you do not want to see here, in plain English",
+        "general": true,
         "repeat": { "limit": 2, "days": 7 },
         "hide": { "domains": [], "titles": [], "flairs": [], "authors": [] },
         "keep": { "domains": [], "titles": [], "flairs": [], "authors": [] }
@@ -87,7 +97,7 @@ is wrong and where, for example `defaults.hide.titles[0]: "/(x/" is not a valid 
     }
   },
   "users": {
-    "<name from REDDIT_FILTER_USERS or REDDIT_FILTER_TOKENS>": { "hide": {}, "keep": {}, "subreddits": {} }
+    "<name from REDDIT_FILTER_USERS or REDDIT_FILTER_TOKENS>": { "hide": {}, "keep": {}, "instructions": "", "subreddits": {} }
   }
 }
 ```
@@ -114,7 +124,7 @@ For each post, the first of these that applies decides:
 1. your own correction for that post;
 2. a `keep` exception;
 3. a `hide` rule;
-4. the classifier's verdict for subreddits with `instructions`;
+4. the classifier's verdict, where there are `instructions`;
 5. the repeat limit;
 6. otherwise the post is shown.
 
@@ -219,6 +229,27 @@ The classifier sees the subreddit name, your instructions, your recent correctio
 post's title, flair, type and link domain. It does not see post bodies, comments, usernames or anything
 about your account. Changing the instructions makes it re-read the posts currently in your feed.
 
+### Instructions for every subreddit
+
+`instructions` next to `hide` and `keep`, outside `subreddits`, apply to every post in your feed:
+
+```json
+"users": {
+  "me": {
+    "instructions": "Hide low-effort posts: trolling, ragebait, engagement bait (polls, \"thoughts?\"), clickbait titles that do not say what the post is about. Judge by what the subreddit is for. When unsure, keep it.",
+    "subreddits": {
+      "iracing": { "instructions": "Also hide beginner questions about which wheel to buy." },
+      "funny": { "general": false }
+    }
+  }
+}
+```
+
+* A subreddit's own `instructions` are added to them. `"general": false` leaves a subreddit out.
+* Under `defaults` they are for everyone; a person's own replace them, and `""` switches them off.
+* Every new post in your feeds is then sent to the classifier, so read
+  [what leaves your network](README.md#what-leaves-your-network) and [what it costs](#what-it-costs).
+
 ## Repeat limits
 
 ```json
@@ -240,7 +271,7 @@ are shown the first two posts on a topic in any seven days and later ones are hi
 `REDDIT_FILTER_TOKENS`, and adds to the defaults:
 
 * `hide` and `keep` lists are added to the default lists;
-* a subreddit's `instructions` and `repeat` replace the default ones for that person;
+* `instructions` and `repeat` replace the default ones for that person, in general and per subreddit;
 * corrections, repeat counts and review are always per person.
 
 ```json
@@ -257,7 +288,8 @@ A person with no entry under `users` gets the defaults.
 
 ## What it costs
 
-Only posts that reach the classifier cost anything, and each post is classified once.
+Only posts that reach the classifier cost anything, and each post is classified once. As a rough guide,
+in December 2026 a thousand posts from mixed subreddits cost 5 to 10 cents with the default model.
 
 ```sh
 docker exec reddit-filter node src/cli.ts usage    # per day: calls, posts, tokens in and out, dollars

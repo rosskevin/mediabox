@@ -4,6 +4,7 @@ import {
   type ConfigStore,
   needsClassifier,
   type SubredditConfig,
+  subredditConfig,
   type UserConfig,
   userConfig,
 } from './config.ts'
@@ -40,10 +41,13 @@ interface Job {
 }
 
 interface Group {
+  /** Empty when the posts are from various subreddits that have only the general instructions. */
   subreddit: string
+  /** The general instructions are part of these, so corrections from any subreddit are examples. */
+  general: boolean
   instructions: string
   ihash: string
-  /** Set when this reader has corrections in the subreddit; their examples go into the prompt. */
+  /** Set when this reader has corrections that apply here; their examples go into the prompt. */
   correctionsUser: string
   jobs: Job[]
 }
@@ -88,8 +92,10 @@ export class Pipeline {
     this.#classifier = options.classifier
     this.#dailyPostLimit = options.dailyPostLimit
     this.#history = options.history ?? new Set()
-    this.#batchSize = options.batchSize ?? 25
-    this.#concurrency = options.concurrency ?? 2
+    // The model takes about 2 s for 10 posts and 3.5 s for 25, and a browser waits 7 s: several small requests at once
+    // get through a full page in time, where a few large ones would not.
+    this.#batchSize = options.batchSize ?? 10
+    this.#concurrency = options.concurrency ?? 4
     this.#log = options.log ?? console.log
     this.#now = options.now ?? Date.now
   }
@@ -182,15 +188,17 @@ export class Pipeline {
       }
 
       const subKey = post.subreddit.toLowerCase()
-      const sub = user.subreddits.get(subKey)
-      if (!sub || !needsClassifier(sub) || !this.#classifier) {
+      const sub = subredditConfig(user, subKey)
+      if (!needsClassifier(sub) || !this.#classifier) {
         verdicts[post.id] = { hide: false }
         continue
       }
 
       let h = hashes.get(subKey)
       if (!h) {
-        const correctionsUser = this.#store.hasCorrections(user.name, subKey) ? user.name : ''
+        const correctionsUser = this.#store.hasCorrections(user.name, subKey, sub.general)
+          ? user.name
+          : ''
         h = {
           correctionsUser,
           ihash: hashOf(this.#classifier.model, sub.instructions, correctionsUser),
@@ -256,15 +264,17 @@ export class Pipeline {
     })
     const job: Job = { key, post, promise, resolve }
     this.#jobs.set(key, job)
-    const groupKey = `${post.subreddit.toLowerCase()}|${ihash}`
+    const subreddit = sub.shared ? '' : post.subreddit
+    const groupKey = `${subreddit.toLowerCase()}|${ihash}`
     let group = this.#groups.get(groupKey)
     if (!group) {
       group = {
         correctionsUser,
+        general: sub.general,
         ihash,
         instructions: sub.instructions,
         jobs: [],
-        subreddit: post.subreddit,
+        subreddit,
       }
       this.#groups.set(groupKey, group)
     }
@@ -307,12 +317,13 @@ export class Pipeline {
     try {
       const response = await classifier.classify({
         corrections: batch.correctionsUser
-          ? this.#store.corrections(batch.correctionsUser, batch.subreddit)
+          ? this.#store.corrections(batch.correctionsUser, batch.subreddit, batch.general)
           : [],
         instructions: batch.instructions,
-        knownTopics: this.#store.knownTopics(batch.subreddit, 30, 40, this.#now()),
+        knownTopics: batch.subreddit
+          ? this.#store.knownTopics(batch.subreddit, 30, 40, this.#now())
+          : [],
         posts: batch.jobs.map((job) => job.post),
-        subreddit: batch.subreddit,
       })
       const now = this.#now()
       this.#store.addUsage(
@@ -323,6 +334,7 @@ export class Pipeline {
         now,
       )
       const answered = new Set<string>()
+      const from = new Map(batch.jobs.map((job) => [job.post.id, job.post.subreddit]))
       for (const r of response.results) {
         answered.add(r.id)
         // With no instructions the model is only asked for topics; it has nothing to hide on.
@@ -330,7 +342,7 @@ export class Pipeline {
         this.#store.putVerdict(
           batch.ihash,
           r.id,
-          batch.subreddit,
+          from.get(r.id) ?? batch.subreddit,
           { hide, reason: r.reason, topic: r.topic },
           now,
         )
@@ -352,7 +364,7 @@ export class Pipeline {
         now,
       )
       this.#log(
-        `classifier: no usable answer for ${batch.jobs.length} post(s) in r/${batch.subreddit}, they are shown (${err.message})`,
+        `classifier: no usable answer for ${batch.jobs.length} post(s) ${batch.subreddit ? `in r/${batch.subreddit}` : 'from various subreddits'}, they are shown (${err.message})`,
       )
       for (const job of batch.jobs) this.#unanswered(batch, job, now)
     }
@@ -366,7 +378,7 @@ export class Pipeline {
       this.#store.putVerdict(
         batch.ihash,
         job.post.id,
-        batch.subreddit,
+        job.post.subreddit,
         { hide: false, reason: '', topic: '' },
         now,
       )

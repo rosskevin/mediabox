@@ -1,9 +1,9 @@
 import type { Correction } from './store.ts'
 import type { PostIn } from './types.ts'
 
+/** One question to the model. The posts share their instructions, but may be from different subreddits. */
 export interface ClassifyRequest {
-  subreddit: string
-  /** The reader's plain-English instructions for this subreddit. May be empty (topics only). */
+  /** The reader's plain-English instructions for these posts. May be empty (topics only). */
   instructions: string
   corrections: Correction[]
   knownTopics: string[]
@@ -48,11 +48,10 @@ export class ClassifierError extends Error {
 export const SYSTEM_PROMPT = `You label Reddit posts for one reader's personal feed filter.
 
 The user message is a JSON object with:
-- "subreddit": where the posts are from.
-- "instructions": what this reader does not want to see there, in their own words. It may be empty.
-- "corrections": earlier decisions the reader overrode, each with the post's title, flair and what the reader wanted ("hide" or "keep"). Treat them as examples of how to read the instructions.
-- "known_topics": topic labels already in use for this subreddit.
-- "posts": the posts to label.
+- "instructions": what this reader does not want to see, in their own words. It may be empty.
+- "corrections": earlier decisions the reader overrode, each with the post's subreddit, title, flair and what the reader wanted ("hide" or "keep"). Treat them as examples of how to read the instructions.
+- "known_topics": topic labels already in use.
+- "posts": the posts to label. They may be from different subreddits; judge each by what its own subreddit is for.
 
 For every post return:
 - "id": the post's id, copied exactly.
@@ -94,9 +93,9 @@ export const normaliseTopic = (topic: unknown): string =>
 
 export function buildUserMessage(request: ClassifyRequest): string {
   return JSON.stringify({
-    subreddit: request.subreddit,
     instructions: request.instructions,
     corrections: request.corrections.map((c) => ({
+      subreddit: c.subreddit,
       title: c.title,
       flair: c.flair,
       reader_wanted: c.want,
@@ -104,6 +103,7 @@ export function buildUserMessage(request: ClassifyRequest): string {
     known_topics: request.knownTopics,
     posts: request.posts.map((p) => ({
       id: p.id,
+      subreddit: p.subreddit,
       title: p.title,
       flair: p.flair,
       type: p.type,

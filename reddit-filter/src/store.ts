@@ -11,6 +11,7 @@ export interface StoredVerdict {
 }
 
 export interface Correction {
+  subreddit: string
   title: string
   flair: string
   want: Want
@@ -205,24 +206,31 @@ export class Store {
     ).run(user, postId, subreddit.toLowerCase(), title, flair, want, now)
   }
 
-  /** The reader's most recent corrections in a subreddit, newest first: examples for the classifier. */
-  corrections(user: string, subreddit: string, limit = 20): Correction[] {
+  /**
+   * The reader's most recent corrections in a subreddit, newest first: examples for the classifier. With `everywhere`,
+   * those from other subreddits fill what is left of the limit.
+   */
+  corrections(user: string, subreddit: string, everywhere = false, limit = 20): Correction[] {
+    const sub = subreddit.toLowerCase()
     return this.#q(
-      'SELECT title, flair, want FROM feedback WHERE user = ? AND subreddit = ? ORDER BY ts DESC LIMIT ?',
+      `SELECT subreddit, title, flair, want FROM feedback WHERE user = ? AND (subreddit = ? OR ?)
+       ORDER BY subreddit = ? DESC, ts DESC LIMIT ?`,
     )
-      .all(user, subreddit.toLowerCase(), limit)
+      .all(user, sub, everywhere ? 1 : 0, sub, limit)
       .map((r) => ({
         flair: String(r.flair),
+        subreddit: String(r.subreddit),
         title: String(r.title),
         want: r.want === 'hide' ? ('hide' as const) : ('keep' as const),
       }))
   }
 
-  hasCorrections(user: string, subreddit: string): boolean {
+  hasCorrections(user: string, subreddit: string, everywhere = false): boolean {
     return (
-      this.#q('SELECT 1 AS x FROM feedback WHERE user = ? AND subreddit = ? LIMIT 1').get(
+      this.#q('SELECT 1 AS x FROM feedback WHERE user = ? AND (subreddit = ? OR ?) LIMIT 1').get(
         user,
         subreddit.toLowerCase(),
+        everywhere ? 1 : 0,
       ) !== undefined
     )
   }

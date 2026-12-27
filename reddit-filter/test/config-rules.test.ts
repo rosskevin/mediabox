@@ -4,7 +4,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { ConfigError, ConfigStore, compilePattern, parseConfig, userConfig } from '../src/config.ts'
+import {
+  ConfigError,
+  ConfigStore,
+  compilePattern,
+  parseConfig,
+  subredditConfig,
+  userConfig,
+} from '../src/config.ts'
 import { evaluateRules } from '../src/rules.ts'
 import { parsePost } from '../src/types.ts'
 import { EXAMPLE_CONFIG, post } from './helpers.ts'
@@ -168,6 +175,28 @@ test('profiles: defaults for everyone, lists add up, instructions replace', () =
   assert.equal(guest.name, 'someone-with-a-token-but-no-profile')
 })
 
+test('general instructions: a person can replace or switch off the defaults, and a subreddit can opt out', () => {
+  const config = parseConfig({
+    defaults: { instructions: 'Hide junk.', subreddits: { a: { instructions: 'Hide a.' } } },
+    users: {
+      own: { instructions: 'Hide trolls.', subreddits: { a: { general: false } } },
+      without: { instructions: '' },
+    },
+  })
+  const of = (user: string, sub: string) => subredditConfig(userConfig(config, user), sub)
+  assert.equal(of('guest', 'Anything').instructions, 'Hide junk.')
+  assert.equal(of('guest', 'A').instructions, 'Hide a.\nHide junk.')
+  assert.equal(of('own', 'anything').instructions, 'Hide trolls.')
+  assert.equal(of('own', 'a').instructions, 'Hide a.')
+  assert.equal(of('without', 'anything').instructions, '')
+  assert.equal(of('without', 'a').instructions, 'Hide a.')
+  assert.throws(() => parseConfig({ defaults: { instructions: 1 } }), /defaults\.instructions/)
+  assert.throws(
+    () => parseConfig({ defaults: { subreddits: { a: { general: 'no' } } } }),
+    /a\.general: expected true or false/,
+  )
+})
+
 test('config mistakes are reported with where they are', () => {
   assert.throws(
     () => parseConfig({ defaults: { hide: { titles: ['/(unclosed/'] } } }),
@@ -180,7 +209,7 @@ test('config mistakes are reported with where they are', () => {
   assert.throws(() => parseConfig({ defaults: { hide: { title: ['x'] } } }), /unknown key "title"/)
   assert.throws(
     () => parseConfig({ defaults: { show: {} } }),
-    /unknown key "show" \(use hide, keep, subreddits\)/,
+    /unknown key "show" \(use hide, keep, instructions, subreddits\)/,
   )
   assert.throws(
     () => parseConfig({ users: { a: { subreddits: { 'not a name!': {} } } } }),

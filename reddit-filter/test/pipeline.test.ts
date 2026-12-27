@@ -8,6 +8,7 @@ import { configStore, FakeClassifier, post } from './helpers.ts'
 function setup(
   options: {
     classifier?: FakeClassifier | null
+    config?: unknown
     dailyPostLimit?: number
     history?: Set<string>
     now?: () => number
@@ -18,7 +19,7 @@ function setup(
   const logs: string[] = []
   const pipeline = new Pipeline({
     classifier,
-    config: configStore(),
+    config: configStore(options.config),
     dailyPostLimit: options.dailyPostLimit ?? 1000,
     history: options.history,
     log: (m) => logs.push(m),
@@ -215,10 +216,97 @@ test("the reader's own correction wins over rules and classifier, and is sent as
   const next = post({ title: 'Which pedals did the pros use?' })
   await pipeline.filter('kevin', [next], 2000)
   const last = classifier!.calls.at(-1)!
-  assert.deepEqual(last.corrections, [{ flair: '', title: p.title, want: 'keep' }])
+  assert.deepEqual(last.corrections, [
+    { flair: '', subreddit: 'iracing', title: p.title, want: 'keep' },
+  ])
 
   // someone else's feed is unaffected by kevin's correction
   assert.equal((await pipeline.filter('partner', [p], 2000)).verdicts[p.id]!.hide, true)
+})
+
+const GENERAL = {
+  users: {
+    kevin: {
+      hide: { subreddits: ['/anime/i'] },
+      instructions: 'Hide low-effort posts.',
+      subreddits: {
+        funny: { general: false },
+        iracing: { instructions: 'Hide wheel questions.' },
+        simracing: { repeat: { limit: 1 } },
+      },
+    },
+  },
+}
+
+test('general instructions cover every subreddit, asked about together; one with its own is asked about by itself', async () => {
+  const { pipeline, classifier } = setup({ config: GENERAL })
+  classifier!.decide = (p) => ({ hide: p.title === 'Thoughts?', reason: 'says nothing', topic: '' })
+  const bad = post({ subreddit: 'woodworking', title: 'Thoughts?' })
+  const good = post({ subreddit: 'news' })
+  const own = post()
+  const repeat = post({ subreddit: 'simracing' })
+  const off = post({ subreddit: 'funny', title: 'Thoughts?' })
+  const ruled = post({ subreddit: 'Animemes' })
+  const { pending, verdicts } = await pipeline.filter(
+    'kevin',
+    [bad, good, own, repeat, off, ruled],
+    2000,
+  )
+  assert.deepEqual(pending, [])
+  assert.deepEqual(verdicts[bad.id], { hide: true, reason: 'classifier: says nothing' })
+  assert.equal(verdicts[good.id]!.hide, false)
+  assert.equal(verdicts[off.id]!.hide, false, 'this subreddit opted out')
+  assert.equal(verdicts[ruled.id]!.reason, 'subreddit /anime/i')
+  assert.deepEqual(
+    classifier!.calls.map((c) => [c.instructions, c.posts.map((p) => p.subreddit)]),
+    [
+      ['Hide low-effort posts.', ['woodworking', 'news']],
+      ['Hide wheel questions.\nHide low-effort posts.', ['iRacing']],
+      ['Hide low-effort posts.', ['simracing']],
+    ],
+  )
+
+  await pipeline.filter('partner', [post({ subreddit: 'news', title: 'Thoughts?' })], 2000)
+  assert.equal(classifier!.calls.length, 3, 'nobody else has general instructions')
+})
+
+test('with general instructions, a correction in one subreddit is an example in all of them', async () => {
+  let now = Date.UTC(2026, 11, 27)
+  const { pipeline, classifier } = setup({ config: GENERAL, now: () => now })
+  const news = post({ subreddit: 'news' })
+  const race = post()
+  pipeline.feedback('kevin', race, 'keep')
+  now += 1000
+  pipeline.feedback('kevin', news, 'hide')
+  const sent = () => classifier!.calls.at(-1)!.corrections.map((c) => [c.subreddit, c.want])
+
+  await pipeline.filter('kevin', [post({ subreddit: 'technology' })], 2000)
+  assert.deepEqual(sent(), [
+    ['news', 'hide'],
+    ['iracing', 'keep'],
+  ])
+  await pipeline.filter('kevin', [post()], 2000)
+  assert.deepEqual(
+    sent(),
+    [
+      ['iracing', 'keep'],
+      ['news', 'hide'],
+    ],
+    "a subreddit's own corrections come first",
+  )
+})
+
+test('a full page of posts is split into small requests that run at the same time', async () => {
+  const { pipeline, classifier } = setup({ config: GENERAL })
+  classifier!.delayMs = 50
+  const posts = Array.from({ length: 40 }, (_, i) => post({ subreddit: `sub${i}` }))
+  const started = Date.now()
+  assert.deepEqual((await pipeline.filter('kevin', posts, 5000)).pending, [])
+  assert.deepEqual(
+    classifier!.calls.map((c) => c.posts.length),
+    [10, 10, 10, 10],
+  )
+  assert.ok(Date.now() - started < 190, 'not one after the other')
 })
 
 test('an exception is shown at once and never sent to the classifier', async () => {

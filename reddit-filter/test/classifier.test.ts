@@ -15,11 +15,12 @@ import { post } from './helpers.ts'
 const a = post({ flair: 'Question', title: 'Which wheel should I buy?' })
 const b = post({ title: 'Patch notes' })
 const request: ClassifyRequest = {
-  corrections: [{ flair: '', title: 'Which wheel do pros use?', want: 'keep' }],
+  corrections: [
+    { flair: '', subreddit: 'iracing', title: 'Which wheel do pros use?', want: 'keep' },
+  ],
   instructions: 'Hide beginner hardware questions.',
   knownTopics: ['beginner-wheel-choice'],
   posts: [a, b],
-  subreddit: 'iRacing',
 }
 
 const reply = (results: unknown, extra: Record<string, unknown> = {}) =>
@@ -86,20 +87,20 @@ test('the request has the documented shape', async () => {
 
   const sent = JSON.parse(body.messages[0].content)
   assert.equal(body.messages[0].role, 'user')
-  assert.deepEqual(Object.keys(sent), [
-    'subreddit',
-    'instructions',
-    'corrections',
-    'known_topics',
-    'posts',
-  ])
+  assert.deepEqual(Object.keys(sent), ['instructions', 'corrections', 'known_topics', 'posts'])
   assert.deepEqual(sent.corrections, [
-    { flair: '', reader_wanted: 'keep', title: 'Which wheel do pros use?' },
+    {
+      flair: '',
+      reader_wanted: 'keep',
+      subreddit: 'iracing',
+      title: 'Which wheel do pros use?',
+    },
   ])
   assert.deepEqual(sent.posts[0], {
     domain: 'self.iracing',
     flair: 'Question',
     id: a.id,
+    subreddit: 'iRacing',
     title: a.title,
     type: 'text',
   })
@@ -238,12 +239,13 @@ test('the prompt and the answer keep their key order, which the model works thro
   const message = JSON.parse(buildUserMessage(request)) as Record<string, unknown> & {
     posts: object[]
   }
-  assert.deepEqual(Object.keys(message), [
+  assert.deepEqual(Object.keys(message), ['instructions', 'corrections', 'known_topics', 'posts'])
+  assert.deepEqual(Object.keys(message.posts[0]!), [
+    'id',
     'subreddit',
-    'instructions',
-    'corrections',
-    'known_topics',
-    'posts',
+    'title',
+    'flair',
+    'type',
+    'domain',
   ])
-  assert.deepEqual(Object.keys(message.posts[0]!), ['id', 'title', 'flair', 'type', 'domain'])
 })

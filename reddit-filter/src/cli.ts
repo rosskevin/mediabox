@@ -51,7 +51,6 @@ if (command === 'token') {
           type: 'link',
         },
       ],
-      subreddit: 'iRacing',
     })
     console.log(`model:   ${classifier.model} (effort ${s.effort}, thinking ${s.thinking})`)
     console.log(`time:    ${Date.now() - started} ms`)

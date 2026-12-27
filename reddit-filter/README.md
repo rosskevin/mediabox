@@ -6,7 +6,7 @@ want are hidden before you see them.
 * **Fixed rules** hide subreddits, link domains, title words, flairs and authors, with exceptions for
   what should always be shown. They are instant and free.
 * **A classifier** (Claude, through the API) reads the titles in subreddits you give instructions for,
-  in plain English, and hides what you describe. It also labels recurring topics, so the tenth
+  or in all of them, in plain English, and hides what you describe. It also labels recurring topics, so the tenth
   "which wheel should I buy" post of the week can be hidden after you have seen the first couple.
 * **Your corrections** ("show this", "hide this") override everything for that post and are given to
   the classifier as examples.
@@ -136,15 +136,17 @@ curl -H "Authorization: Bearer <token>" https://reddit-filter.<domain>/v1/usage 
 ## What leaves your network
 
 For posts in subreddits that have `instructions` or `repeat`, and only those, the classifier request
-contains the subreddit name, your instructions, your recent corrections there, and each post's title,
-flair, type and link domain. No usernames, no Reddit account details, no browsing history. Everything
-else is decided on your server.
+contains the subreddit name, your instructions, your recent corrections, and each post's title,
+flair, type and link domain. With general `instructions` that is nearly every new post in your feeds, from
+every subreddit you read, private ones included; `"general": false` leaves a subreddit out. No usernames, no
+Reddit account details, no browsing history. Everything else is decided on your server.
 
 ## When Reddit changes its page
 
 Both clients depend on a handful of names in Reddit's feed markup: the `shreddit-feed`, `article`,
 `shreddit-post` and `shreddit-ad-post` elements, and the post attributes `post-title`,
-`subreddit-name`, `domain`, `author`, `post-type`, `score` and `comment-count`. They are all in the
+`subreddit-name`, `domain`, `author`, `post-type`, `score` and `comment-count`. The *Low quality* menu item
+also needs `shreddit-post-overflow-menu` and the ids of the items in it. They are all in the
 `SEL` and `ATTR` objects at the top of `extension/feed.js`, which both clients share. If Reddit renames
 them, the client stops finding posts and you see the unfiltered feed. To check, run this in the browser console on
 a feed page and compare:
