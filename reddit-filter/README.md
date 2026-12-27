@@ -84,7 +84,7 @@ here can stop Reddit from working.
 
    On Android the link does not install directly. Download the `.xpi`, turn on Firefox's debug menu
    (*Settings > About Firefox*, tap the logo five times), then choose *Install extension from file* in
-   *Settings* and pick the download. These Android steps are untested.
+   *Settings* and pick the download.
 
    **Userscript.** In each Firefox (desktop and Android), install
    [Violentmonkey](https://addons.mozilla.org/firefox/addon/violentmonkey/), then open your personal link
