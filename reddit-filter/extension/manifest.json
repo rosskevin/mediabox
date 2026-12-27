@@ -9,7 +9,8 @@
     "gecko": {
       "data_collection_permissions": { "required": ["websiteContent"] },
       "id": "reddit-filter@mediabox",
-      "strict_min_version": "140.0"
+      "strict_min_version": "140.0",
+      "update_url": "https://github.com/rosskevin/mediabox/releases/download/reddit-filter-extension/updates.json"
     },
     "gecko_android": { "strict_min_version": "142.0" }
   },

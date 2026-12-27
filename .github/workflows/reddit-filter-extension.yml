@@ -1,0 +1,118 @@
+name: reddit-filter extension release
+
+# Signs the Firefox extension with Mozilla as unlisted and publishes it to one fixed GitHub release, so the install link and
+# the update_url in its manifest never change.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: reddit-filter-extension
+  cancel-in-progress: false
+
+env:
+  # Must not start with "v": those tags trigger multimedia-stack-deployment.yml.
+  TAG: reddit-filter-extension
+  DOWNLOADS: https://github.com/${{ github.repository }}/releases/download/reddit-filter-extension
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: reddit-filter
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Mozilla signs each version number once, so everything that can be ruled out is ruled out before signing.
+      - name: Check that this version can be published
+        env:
+          PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          if [[ $PRIVATE == true ]]; then
+            echo "::error::This repository is private, so browsers cannot download its releases. Make it public first."
+            exit 1
+          fi
+          version=$(jq -er .version extension/manifest.json)
+          published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == env.TAG) | .assets[].name')
+          if grep -Fxq "reddit-filter-$version.xpi" <<<"$published"; then
+            echo "::error file=reddit-filter/extension/manifest.json::Version $version is already published. Bump \"version\" in manifest.json, merge, and run this again."
+            exit 1
+          fi
+          echo "VERSION=$version" >>"$GITHUB_ENV"
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: reddit-filter/package.json
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Check
+        run: |
+          pnpm exec biome ci
+          pnpm run "/^(check-types|check-extension|test)$/"
+
+      - name: Sign
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: pnpm exec web-ext sign --channel unlisted --source-dir extension --artifacts-dir "$RUNNER_TEMP/signed"
+
+      - name: Prepare the release files
+        run: |
+          mkdir "$RUNNER_TEMP/release"
+          xpi="$RUNNER_TEMP/release/reddit-filter-$VERSION.xpi"
+          cp "$RUNNER_TEMP"/signed/*.xpi "$xpi"
+          # Firefox reads the minimum version from "applications" and ignores "browser_specific_settings" in this file.
+          jq --arg link "$DOWNLOADS/reddit-filter-$VERSION.xpi" --arg hash "sha256:$(sha256sum "$xpi" | cut -d ' ' -f 1)" '
+            .browser_specific_settings.gecko as $gecko
+            | { gecko: { strict_min_version: $gecko.strict_min_version } } as $compatibility
+            | { addons: { ($gecko.id): { updates: [{
+                version,
+                update_link: $link,
+                update_hash: $hash,
+                applications: $compatibility,
+                browser_specific_settings: $compatibility
+              }] } } }
+          ' extension/manifest.json >"$RUNNER_TEMP/release/updates.json"
+          cat "$RUNNER_TEMP/release/updates.json"
+
+      - name: Publish
+        run: |
+          xpi="$RUNNER_TEMP/release/reddit-filter-$VERSION.xpi"
+
+          release=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == env.TAG) | .id')
+          if [[ -z $release ]]; then
+            gh release create "$TAG" --latest=false --target "$GITHUB_SHA" --title "reddit-filter Firefox extension" \
+              --notes "Install or update: $DOWNLOADS/reddit-filter.xpi"
+          fi
+          upload_url=$(gh release view "$TAG" --json uploadUrl --jq '.uploadUrl | sub("\\{.*"; "")')
+
+          # Not "gh release upload": it guesses the type from the runner's MIME table, and Firefox only installs this one.
+          upload_xpi() {
+            gh api --silent --method POST -H "Content-Type: application/x-xpinstall" "$upload_url?name=$1" --input "$xpi"
+            local served
+            served=$(curl -fsSL --retry 5 --retry-all-errors -o /dev/null -w '%{content_type}' "$DOWNLOADS/$1")
+            if [[ $served != application/x-xpinstall ]]; then
+              echo "::error::$1 is served as \"$served\" instead of application/x-xpinstall, so Firefox will not install it."
+              exit 1
+            fi
+          }
+
+          upload_xpi "reddit-filter-$VERSION.xpi"
+
+          if [[ $(gh release view "$TAG" --json assets --jq 'any(.assets[]; .name == "reddit-filter.xpi")') == true ]]; then
+            gh release delete-asset "$TAG" reddit-filter.xpi --yes
+          fi
+          upload_xpi reddit-filter.xpi
+
+          # Last, so that no browser is told about a version before its file is up and checked.
+          gh release upload "$TAG" "$RUNNER_TEMP/release/updates.json" --clobber

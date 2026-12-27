@@ -73,12 +73,18 @@ here can stop Reddit from working.
 
 6. **Browsers.** Use one client per browser, not both.
 
-   **Extension** (Firefox 140 or newer, Android 142 or newer). It is not signed yet, so release Firefox
-   only loads it temporarily, until it is closed: open `about:debugging#/runtime/this-firefox`, choose
-   *Load Temporary Add-on* and pick `extension/manifest.json`. Its settings page opens. Enter
-   `reddit-filter.<your domain>`, tap *Connect*, allow access to the server, sign in, check that both
-   pages show the same number, and tap *Allow*. Without single sign-on, paste your personal link (below)
-   in the same box instead.
+   **Extension** (Firefox 140 or newer, Android 142 or newer). Open this link in Firefox and confirm the
+   install. It updates itself from then on.
+
+   <https://github.com/rosskevin/mediabox/releases/download/reddit-filter-extension/reddit-filter.xpi>
+
+   Its settings page opens. Enter `reddit-filter.<your domain>`, tap *Connect*, allow access to the server,
+   sign in, check that both pages show the same number, and tap *Allow*. Without single sign-on, paste your
+   personal link (below) in the same box instead.
+
+   On Android the link does not install directly. Download the `.xpi`, turn on Firefox's debug menu
+   (*Settings > About Firefox*, tap the logo five times), then choose *Install extension from file* in
+   *Settings* and pick the download. These Android steps are untested.
 
    **Userscript.** In each Firefox (desktop and Android), install
    [Violentmonkey](https://addons.mozilla.org/firefox/addon/violentmonkey/), then open your personal link
@@ -146,7 +152,7 @@ document.querySelector('shreddit-post').getAttributeNames()
 ```
 
 Edit the two objects and run `./mb update && ./mb up`; browsers with the userscript pick up the change by
-themselves. Browsers with the extension need a new version of it.
+themselves. Browsers with the extension need a [new release](#releasing-the-extension) of it.
 
 ## Exposure
 
@@ -193,3 +199,22 @@ uses `POST /v1/connect` to collect its key and `GET /v1/usage` for its status di
 
 `extension/` is loaded as it is, with no build step. `extension/feed.js` holds all the feed logic; the
 service pastes it into the userscript when serving it. The extension contains no server address and no key.
+
+To try a local copy in your own Firefox instead of the throwaway one, open
+`about:debugging#/runtime/this-firefox`, choose *Load Temporary Add-on* and pick `extension/manifest.json`.
+It stays loaded until Firefox is closed.
+
+### Releasing the extension
+
+1. Raise `version` in `extension/manifest.json` and merge to `master`.
+2. On GitHub, run *Actions > reddit-filter extension release*.
+
+The workflow runs the checks, has Mozilla sign the extension (unlisted, so it is not on
+addons.mozilla.org) and publishes it to the
+[`reddit-filter-extension`](https://github.com/rosskevin/mediabox/releases/tag/reddit-filter-extension)
+release. The install link stays the same, and installed copies update themselves within about a day.
+
+Mozilla signs each version number once. If a run fails after the *Sign* step, raise the version again
+instead of re-running it. The repository must be public, or browsers cannot download the files. Signing
+uses the repository secrets `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`, an API key from
+[addons.mozilla.org](https://addons.mozilla.org/developers/addon/api/key/).

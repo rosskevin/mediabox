@@ -22,7 +22,7 @@
   "scripts": {
     "check": "pnpm run check-biome && pnpm run \"/^(check-types|check-extension|test)$/\"",
     "check-biome": "biome check --write",
-    "check-extension": "web-ext lint --source-dir extension",
+    "check-extension": "web-ext lint --self-hosted --source-dir extension",
     "check-types": "tsc --noEmit",
     "cli": "node --disable-warning=ExperimentalWarning src/cli.ts",
     "extension": "web-ext run --source-dir extension --start-url https://www.reddit.com/",
