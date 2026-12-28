@@ -21,6 +21,11 @@ function redditFilterFeed(options) {
     menu: 'shreddit-post-overflow-menu',
     menuItem: '#post-overflow-hide, #post-overflow-report',
     post: 'shreddit-post',
+    // Where the menu's items are on a phone, and how to tell that it is open and close it.
+    sheet: '#post-overflow-menu-bottom-sheet',
+    sheetClose: 'faceplate-bottom-sheet-header button',
+    sheetOpen: '.dialog-open',
+    sheetOverlay: '.dialog-overlay',
     wrap: 'article',
   }
   const ATTR = {
@@ -44,6 +49,7 @@ function redditFilterFeed(options) {
 
   const MENU_MS = 100 // a menu that is still loading is looked at again this often,
   const MENU_TRIES = 30 // and up to this many times
+  const SHEET_MS = 400 // how long the menu on a phone gets to close before the next way is tried
 
   const READ_TRIES = 20 // a post whose attributes are not there yet is looked at again, up to this often
 
@@ -55,6 +61,7 @@ function redditFilterFeed(options) {
   let flushTimer = 0
   let scanTimer = 0
   let badgeTimer = 0
+  let menuTimer = 0
   let failures = 0
   let brokenUntil = 0
   let review = false
@@ -144,55 +151,79 @@ function redditFilterFeed(options) {
     e.bar.lastChild.textContent = e.state === 'hide' ? 'show this' : 'hide this'
   }
 
-  // Reddit builds a post's menu in a shadow root, where the observer does not see it, so the item is added when it is opened.
+  // Reddit builds a post's menu in a shadow root, where the observer does not see it, or on a phone in a sheet outside the
+  // post, once it is opened. So the item is added then, and looked after while the menu loads.
   function onClick(ev) {
     const path = ev.composedPath()
     const menu = path.find((n) => n.localName === SEL.menu)
     const post = menu && path.find((n) => n.localName === SEL.post)
-    if (post) addMenuItem(menu, post.getAttribute(ATTR.id), MENU_TRIES)
+    if (!post) return
+    clearTimeout(menuTimer)
+    addMenuItem(menu, post.getAttribute(ATTR.id), MENU_TRIES)
   }
 
   function addMenuItem(menu, id, triesLeft) {
     const e = entries.get(id)
     if (!observer || !e) return
-    const root = menu.shadowRoot
-    const old = root?.querySelector('[data-rf-item]')
-    if (e.state === 'hide') return old?.remove()
-    if (old) return
-    const like = root?.querySelector(SEL.menuItem)
-    if (!like) {
-      if (triesLeft > 0) setTimeout(() => addMenuItem(menu, id, triesLeft - 1), MENU_MS)
-      return
+    for (const place of [menu.shadowRoot, ...document.querySelectorAll(SEL.sheet)]) {
+      const old = place?.querySelector('[data-rf-item]')
+      // Every post uses the same sheet, so an item in it may be another post's.
+      if (old && e.state !== 'hide' && old.getAttribute('data-rf-item') === id) continue
+      old?.remove()
+      const like = e.state === 'hide' ? null : place?.querySelector(SEL.menuItem)
+      const item = like && menuItem(like, id)
+      if (!item) continue
+      const wrapper = like.parentElement
+      ;(wrapper?.localName === 'faceplate-tracker' ? wrapper : like).after(item)
     }
-    // A copy of Reddit's own item looks right in any theme and layout. Its click handler is not copied.
-    const item = like.cloneNode(true)
-    item.removeAttribute('id')
-    item.setAttribute('data-rf-item', '')
-    const label = [...item.querySelectorAll('*')].find(
-      (n) => !n.children.length && (n.textContent || '').trim(),
-    )
-    if (!label) return
-    label.textContent = 'Low quality'
-    const icon = item.querySelector('svg')
-    if (icon) icon.replaceWith(thumbDown())
-    item.addEventListener('click', () => {
-      // After Reddit has seen the click and closed the menu: hiding the post first could leave the page unable to scroll.
-      setTimeout(() => {
-        const dropdown = item.closest('[open]')
-        if (dropdown) dropdown.removeAttribute('open')
-        const now = entries.get(id)
-        if (now && now.state !== 'hide') sendFeedback(now)
-      }, 50)
-    })
-    // The menu itself may see the click, to close; the post around it would take it as "open this post".
+    // The menu itself may see a click on the item, to close; the post around it would take it as "open this post".
     if (!menu.hasAttribute('data-rf-menu')) {
       menu.setAttribute('data-rf-menu', '')
       menu.addEventListener('click', (ev) => {
         if (ev.composedPath().some((n) => n.hasAttribute?.('data-rf-item'))) ev.stopPropagation()
       })
     }
-    const wrapper = like.parentElement
-    ;(wrapper?.localName === 'faceplate-tracker' ? wrapper : like).after(item)
+    if (triesLeft > 0) menuTimer = setTimeout(addMenuItem, MENU_MS, menu, id, triesLeft - 1)
+  }
+
+  // A copy of Reddit's own item looks right in any theme and layout. Its click handler is not copied.
+  function menuItem(like, id) {
+    const item = like.cloneNode(true)
+    item.removeAttribute('id')
+    item.setAttribute('data-rf-item', id)
+    const label = [...item.querySelectorAll('*')].find(
+      (n) => !n.children.length && (n.textContent || '').trim(),
+    )
+    if (!label) return null
+    label.textContent = 'Low quality'
+    const icon = item.querySelector('svg')
+    if (icon) icon.replaceWith(thumbDown())
+    item.addEventListener('click', () => {
+      // After Reddit has seen the click, which may be enough to close the menu. The page cannot scroll until it is closed.
+      setTimeout(() => {
+        item.closest('[open]')?.removeAttribute('open')
+        const sheet = item.closest(SEL.sheet)
+        if (sheet) closeSheet(sheet, 0)
+        const e = entries.get(id)
+        if (e && e.state !== 'hide') sendFeedback(e)
+      }, 50)
+    })
+    return item
+  }
+
+  // The ways a person would close it, one after the other for as long as it stays open.
+  function closeSheet(sheet, step) {
+    const root = sheet.shadowRoot
+    if (!sheet.isConnected || !root?.querySelector(SEL.sheetOpen)) return
+    if (step === 0)
+      (sheet.querySelector(SEL.sheetClose) || root.querySelector(SEL.sheetClose))?.click()
+    else if (step === 1) root.querySelector(SEL.sheetOverlay)?.click()
+    else if (step === 2)
+      sheet.dispatchEvent(
+        new KeyboardEvent('keydown', { bubbles: true, composed: true, key: 'Escape' }),
+      )
+    else return
+    setTimeout(closeSheet, SHEET_MS, sheet, step + 1)
   }
 
   function thumbDown() {
@@ -365,8 +396,9 @@ function redditFilterFeed(options) {
     observer = null
     document.removeEventListener('DOMContentLoaded', scheduleScan)
     document.removeEventListener('click', onClick, true)
-    document.querySelectorAll(SEL.menu).forEach((menu) => {
-      menu.shadowRoot?.querySelector('[data-rf-item]')?.remove()
+    clearTimeout(menuTimer)
+    document.querySelectorAll(`${SEL.menu}, ${SEL.sheet}`).forEach((el) => {
+      for (const place of [el, el.shadowRoot]) place?.querySelector('[data-rf-item]')?.remove()
     })
     run++
     clearTimeout(scanTimer)

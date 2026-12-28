@@ -465,6 +465,80 @@ both(
   },
 )
 
+/** The same on a phone: one sheet outside the posts, filled for whichever post's menu was opened. */
+function addSheet(p: ReturnType<typeof open>, ids: string[], closesOn: 'button' | 'overlay') {
+  const body = p.doc.body
+  const app = p.doc.createElement('shreddit-app')
+  body.appendChild(app)
+  let sheet: HTMLElement | null = null
+  const close = () => {
+    sheet?.remove()
+    sheet = null
+    body.classList.remove('rpl-scroll-lock')
+  }
+  const buttons = new Map<string, HTMLElement>()
+  for (const id of ids) {
+    const menu = p.doc.createElement('shreddit-post-overflow-menu')
+    menu.attachShadow({ mode: 'open' }).innerHTML =
+      '<div><slot></slot><rpl-bottom-sheet></rpl-bottom-sheet></div><button></button>'
+    p.doc.getElementById(id)!.appendChild(menu)
+    const button = menu.shadowRoot!.querySelector('button')!
+    buttons.set(id, button)
+    button.addEventListener('click', () => {
+      setTimeout(() => {
+        sheet ??= p.doc.createElement('div')
+        sheet.id = 'post-overflow-menu-bottom-sheet'
+        sheet.innerHTML =
+          '<faceplate-bottom-sheet-header>Options<span slot="trailing"><button></button></span></faceplate-bottom-sheet-header><div><li id="post-overflow-hide"><div role="menuitem"><svg></svg><span>Hide</span></div></li><li id="post-overflow-report"><div role="menuitem"><span>Report</span></div></li></div>'
+        if (!sheet.shadowRoot)
+          sheet.attachShadow({ mode: 'open' }).innerHTML =
+            '<div class="dialog dialog-open"><div class="dialog-overlay"></div><slot></slot></div>'
+        if (closesOn === 'button') sheet.querySelector('button')!.addEventListener('click', close)
+        else sheet.shadowRoot!.querySelector('.dialog-overlay')!.addEventListener('click', close)
+        app.appendChild(sheet)
+        body.classList.add('rpl-scroll-lock')
+      }, 60)
+    })
+  }
+  return {
+    items: () => [...(sheet?.querySelectorAll('li') ?? [])].map((li) => li.textContent),
+    locked: () => body.classList.contains('rpl-scroll-lock'),
+    ours: () => sheet?.querySelector<HTMLElement>('[data-rf-item] [role=menuitem]'),
+    tap: (id: string) => buttons.get(id)!.click(),
+  }
+}
+
+for (const closesOn of ['button', 'overlay'] as const)
+  both(
+    `on a phone the item is in the sheet, for the post it was opened on, and closes it (${closesOn})`,
+    async (page) => {
+      const p = page(
+        `<shreddit-feed>${postHtml('t3_m1', 'news', 'One')}${postHtml('t3_m2', 'news', 'Two')}</shreddit-feed>`,
+        () => ({ json: { ok: true, pending: [], verdicts: {} } }),
+      )
+      const sheet = addSheet(p, ['t3_m1', 't3_m2'], closesOn)
+      await sleep(250)
+      sheet.tap('t3_m1')
+      await sleep(250)
+      assert.deepEqual(sheet.items(), ['Hide', 'Low quality', 'Report'])
+      sheet.tap('t3_m2')
+      await sleep(250)
+      assert.deepEqual(sheet.items(), ['Hide', 'Low quality', 'Report'])
+      assert.equal(sheet.locked(), true)
+
+      sheet.ours()!.click()
+      await sleep(closesOn === 'button' ? 120 : 600)
+      assert.equal(sheet.locked(), false, 'the page can scroll again')
+      assert.deepEqual(
+        p.sent.filter((s) => s.url.endsWith('/v1/feedback')).map((s) => s.body.post.id),
+        ['t3_m2'],
+      )
+      assert.equal(p.article('t3_m2').style.display, 'none')
+      assert.equal(p.article('t3_m1').style.display, '')
+      p.close()
+    },
+  )
+
 both('a menu that is still loading gets its item once it is there', async (page) => {
   const p = page(FEED, () => HIDE_A1)
   const menu = addMenu(p, 't3_a2')

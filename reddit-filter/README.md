@@ -146,7 +146,8 @@ Reddit account details, no browsing history. Everything else is decided on your 
 Both clients depend on a handful of names in Reddit's feed markup: the `shreddit-feed`, `article`,
 `shreddit-post` and `shreddit-ad-post` elements, and the post attributes `post-title`,
 `subreddit-name`, `domain`, `author`, `post-type`, `score` and `comment-count`. The *Low quality* menu item
-also needs `shreddit-post-overflow-menu` and the ids of the items in it. They are all in the
+also needs `shreddit-post-overflow-menu`, on a phone `post-overflow-menu-bottom-sheet`, and the ids of the
+items in them. They are all in the
 `SEL` and `ATTR` objects at the top of `extension/feed.js`, which both clients share. If Reddit renames
 them, the client stops finding posts and you see the unfiltered feed. To check, run this in the browser console on
 a feed page and compare:
